@@ -5,19 +5,24 @@ import { Check, Loader2, Ban, AlertTriangle, ICON } from '@/lib/icons'
 
 interface Preview {
   texto: string
+  links: { app: string; web: string } | null
+  aviso: string | null
   elegivel: boolean
   motivo: string | null
 }
 
-type Status = 'loading' | 'ready' | 'sending' | 'sent' | 'error' | 'blocked'
+type Status = 'loading' | 'ready' | 'opened' | 'error' | 'blocked'
 
 /**
  * Bloco exibido logo depois de registrar "não atendeu" ou "caixa postal":
- * prévia do WhatsApp e envio com 1 clique. A elegibilidade é revalidada no servidor.
+ * prévia e abertura do WhatsApp do corretor com número e texto prontos; ele só aperta enviar.
+ * O clique é registrado no servidor sem bloquear a abertura.
  */
 export function MissedCallMessagePrompt({ leadId, callId }: { leadId: string; callId?: string | null }) {
   const [status, setStatus] = useState<Status>('loading')
   const [texto, setTexto] = useState('')
+  const [links, setLinks] = useState<Preview['links']>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
   useEffect(() => {
@@ -28,30 +33,24 @@ export function MissedCallMessagePrompt({ leadId, callId }: { leadId: string; ca
         if (!active) return
         if (!response.ok) { setStatus('error'); setMessage(json.error ?? 'Não foi possível carregar a mensagem'); return }
         setTexto(json.texto ?? '')
-        if (json.elegivel) setStatus('ready')
+        setLinks(json.links ?? null)
+        setAviso(json.aviso ?? null)
+        if (json.elegivel && json.links) setStatus('ready')
         else { setStatus('blocked'); setMessage(json.motivo ?? 'Envio indisponível') }
       })
       .catch(() => { if (active) { setStatus('error'); setMessage('Não foi possível carregar a mensagem') } })
     return () => { active = false }
   }, [leadId])
 
-  async function send() {
-    setStatus('sending')
-    setMessage(null)
-    try {
-      const response = await fetch(`/api/leads/${leadId}/missed-call-message`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ligacao_id: callId ?? null }),
-      })
-      const json = await response.json() as { error?: string }
-      if (response.status === 409) { setStatus('blocked'); setMessage(json.error ?? 'Envio indisponível'); return }
-      if (!response.ok) { setStatus('error'); setMessage(json.error ?? 'Falha ao enviar'); return }
-      setStatus('sent')
-    } catch {
-      setStatus('error')
-      setMessage('Falha ao enviar. Tente de novo.')
-    }
+  /** Registra o clique sem bloquear a abertura do WhatsApp (o <a href> navega normalmente). */
+  function registrar() {
+    setStatus('opened')
+    fetch(`/api/leads/${leadId}/missed-call-message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ligacao_id: callId ?? null }),
+      keepalive: true,
+    }).catch(() => { /* o registro é best-effort; o WhatsApp já abriu */ })
   }
 
   return (
@@ -68,24 +67,36 @@ export function MissedCallMessagePrompt({ leadId, callId }: { leadId: string; ca
         <p className="rounded-lg border border-line-strong px-3 py-2 text-xs leading-relaxed text-ink-muted">{texto}</p>
       )}
 
-      {(status === 'ready' || status === 'sending' || status === 'error') && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={send}
-            disabled={status === 'sending'}
-            className="inline-flex items-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-ui hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+      {aviso && status !== 'loading' && status !== 'blocked' && (
+        <p className="flex items-center gap-1.5 text-2xs text-ink-subtle">
+          <AlertTriangle size={ICON.xs} className="flex-shrink-0" /> {aviso}
+        </p>
+      )}
+
+      {(status === 'ready' || status === 'opened') && links && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <a
+            href={links.app}
+            onClick={registrar}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white transition-ui hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
-            {status === 'sending' && <Loader2 size={ICON.xs} className="animate-spin" />}
-            {status === 'sending' ? 'Enviando…' : status === 'error' ? 'Tentar de novo' : 'Enviar WhatsApp'}
-          </button>
-          <span className="text-2xs text-ink-subtle">Ao enviar, a IA pausa neste lead.</span>
+            Mandar mensagem no WhatsApp
+          </a>
+          <a
+            href={links.web}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={status === 'ready' ? registrar : undefined}
+            className="text-2xs text-ink-subtle underline-offset-2 hover:text-ink hover:underline"
+          >
+            Abrir no WhatsApp Web
+          </a>
         </div>
       )}
 
-      {status === 'sent' && (
+      {status === 'opened' && (
         <p className="flex items-center gap-1.5 text-xs font-medium text-[var(--success-ink)]">
-          <Check size={ICON.xs} /> Enviado. A IA está pausada neste lead.
+          <Check size={ICON.xs} /> WhatsApp aberto ✓
         </p>
       )}
       {status === 'error' && message && (

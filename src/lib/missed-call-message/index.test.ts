@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checarElegibilidade, parseMissedCallConfig, primeiroNome, renderTemplate,
+  checarElegibilidade, montarLinksWhatsApp, parseMissedCallConfig, primeiroNome, renderTemplate,
   MISSED_CALL_DEFAULT_TEMPLATE, type EligibilityInput,
 } from './index'
 
@@ -35,32 +35,52 @@ describe('parseMissedCallConfig', () => {
   })
 })
 
+describe('montarLinksWhatsApp', () => {
+  it('número com máscara', () => {
+    const l = montarLinksWhatsApp('(27) 99999-8888', 'Oi')
+    expect(l).toEqual({
+      app: 'whatsapp://send?phone=5527999998888&text=Oi',
+      web: 'https://wa.me/5527999998888?text=Oi',
+    })
+  })
+  it('número já com 55', () => {
+    expect(montarLinksWhatsApp('+55 27 99999-8888', 'x')?.web).toBe('https://wa.me/5527999998888?text=x')
+    expect(montarLinksWhatsApp('5527999998888@s.whatsapp.net', 'x')?.app).toContain('phone=5527999998888&')
+  })
+  it('acentos e emoji', () => {
+    const l = montarLinksWhatsApp('27999998888', 'Olá, tudo bem? 😀 & você')
+    expect(l?.app).toContain('text=' + encodeURIComponent('Olá, tudo bem? 😀 & você'))
+    expect(l?.app).not.toMatch(/text=.*[ &?😀]/)
+  })
+  it('telefone inválido', () => {
+    expect(montarLinksWhatsApp('123', 'x')).toBeNull()
+    expect(montarLinksWhatsApp('', 'x')).toBeNull()
+    expect(montarLinksWhatsApp(null, 'x')).toBeNull()
+  })
+})
+
 describe('checarElegibilidade', () => {
   const noon = new Date('2026-06-10T15:00:00Z') // 12h em Brasília
   const base: EligibilityInput = {
     config: { ativo: true, template: 'x' }, phone: '5527999999999', stage: 'lead_frio',
-    lastSentAt: null, hasConnectedInstance: true, now: noon,
+    lastSentAt: null, now: noon,
   }
-  it('ok no caso feliz', () => expect(checarElegibilidade(base)).toEqual({ ok: true }))
+  it('ok no caso feliz, sem aviso', () => expect(checarElegibilidade(base)).toEqual({ ok: true, aviso: null }))
   it('config inativa ou ausente', () => {
     expect(checarElegibilidade({ ...base, config: { ativo: false, template: 'x' } }).ok).toBe(false)
     expect(checarElegibilidade({ ...base, config: null }).ok).toBe(false)
   })
-  it('sem telefone', () => expect(checarElegibilidade({ ...base, phone: '' }).ok).toBe(false))
+  it('telefone ausente ou inválido', () => {
+    expect(checarElegibilidade({ ...base, phone: '' }).ok).toBe(false)
+    expect(checarElegibilidade({ ...base, phone: '123' }).ok).toBe(false)
+  })
   it('sem_interesse', () => expect(checarElegibilidade({ ...base, stage: 'sem_interesse' }).ok).toBe(false))
-  it('envio nas últimas 24h bloqueia; depois libera', () => {
-    expect(checarElegibilidade({ ...base, lastSentAt: '2026-06-10T03:00:00Z' }).ok).toBe(false)
-    expect(checarElegibilidade({ ...base, lastSentAt: '2026-06-09T14:00:00Z' }).ok).toBe(true)
+  it('envio nas últimas 24h só avisa; depois sem aviso', () => {
+    const r = checarElegibilidade({ ...base, lastSentAt: '2026-06-10T17:32:00Z', now: new Date('2026-06-10T20:00:00Z') })
+    expect(r).toEqual({ ok: true, aviso: 'Você já mandou essa mensagem hoje às 14:32.' })
+    expect(checarElegibilidade({ ...base, lastSentAt: '2026-06-09T14:00:00Z' })).toEqual({ ok: true, aviso: null })
   })
-  it('horário 8h-21h Brasília', () => {
-    expect(checarElegibilidade({ ...base, now: new Date('2026-06-10T10:59:00Z') }).ok).toBe(false) // 7:59
-    expect(checarElegibilidade({ ...base, now: new Date('2026-06-10T11:00:00Z') }).ok).toBe(true) // 8:00
-    expect(checarElegibilidade({ ...base, now: new Date('2026-06-11T00:00:00Z') }).ok).toBe(false) // 21:00
-    expect(checarElegibilidade({ ...base, now: new Date('2026-06-10T23:59:00Z') }).ok).toBe(true) // 20:59
-  })
-  it('sem instância', () => {
-    const r = checarElegibilidade({ ...base, hasConnectedInstance: false })
-    expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.motivo).toMatch(/instância/)
+  it('não trava por horário', () => {
+    expect(checarElegibilidade({ ...base, now: new Date('2026-06-10T05:00:00Z') }).ok).toBe(true)
   })
 })
