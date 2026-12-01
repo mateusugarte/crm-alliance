@@ -38,6 +38,11 @@ export interface Database {
         Insert: { chave: string; valor: Json; atualizado_em?: string; atualizado_por?: string | null }
         Update: Partial<Database['public']['Tables']['configuracoes_sistema']['Insert']>
       }
+      mensagens_ligacao_nao_atendida: {
+        Row: { id: string; lead_id: string; ligacao_id: string | null; enviada_por: string; enviada_em: string; wa_message_id: string | null; texto: string }
+        Insert: { id?: string; lead_id: string; ligacao_id?: string | null; enviada_por: string; enviada_em?: string; wa_message_id?: string | null; texto: string }
+        Update: Partial<Database['public']['Tables']['mensagens_ligacao_nao_atendida']['Insert']>
+      }
       lead_stage_events: {
         Row: {
           id: string

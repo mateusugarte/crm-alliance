@@ -9,6 +9,7 @@ import type { LeadCall } from '@/app/api/leads/[id]/calls/route'
 import type { CallRegistrationInput } from '@/lib/central-do-dia/call-registration'
 import type { TaskCompletionResult } from '@/lib/central-do-dia/types'
 import { CallRegistrationForm } from '@/components/central-do-dia/call-registration-form'
+import { MissedCallMessagePrompt } from '@/components/central-do-dia/missed-call-message-prompt'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
@@ -36,6 +37,7 @@ export function LeadCallsSection({ leadId }: { leadId: string }) {
   const [loading, setLoading] = useState(true)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [registering, setRegistering] = useState(false)
+  const [missedCallId, setMissedCallId] = useState<string | null>(null)
 
   const load = useCallback((quiet = false) => {
     let active = true
@@ -66,6 +68,7 @@ export function LeadCallsSection({ leadId }: { leadId: string }) {
     const json = await response.json() as { data?: TaskCompletionResult; error?: string }
     if (!response.ok || !json.data) throw new Error(json.error || 'Erro ao registrar ligação')
     setRegistering(false)
+    setMissedCallId(input.outcome === 'nao_atendeu' || input.outcome === 'caixa_postal' ? json.data.call.id : null)
     load(true)
   }
 
@@ -87,6 +90,10 @@ export function LeadCallsSection({ leadId }: { leadId: string }) {
 
       {registering && (
         <CallRegistrationForm onSubmit={register} onCancel={() => setRegistering(false)} compact />
+      )}
+
+      {missedCallId && (
+        <MissedCallMessagePrompt key={missedCallId} leadId={leadId} callId={missedCallId} />
       )}
 
       {loading ? (

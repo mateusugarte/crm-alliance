@@ -15,6 +15,7 @@ import { createClient } from '@/lib/supabase/client'
 import { stageLabel, stageTokens } from '@/lib/stages'
 import { DURATION, EASE_OUT } from '@/lib/animations'
 import { callResultLabel, outcomeConfig } from '@/lib/central-do-dia/outcomes'
+import { MissedCallMessagePrompt } from '@/components/central-do-dia/missed-call-message-prompt'
 import { CallRegistrationForm } from '@/components/central-do-dia/call-registration-form'
 import type { CallRegistrationInput } from '@/lib/central-do-dia/call-registration'
 import type { DailyTaskItem, TaskCompletionResult } from '@/lib/central-do-dia/types'
@@ -100,6 +101,7 @@ function TaskRow({ task, onRegistered, onUndone }: {
 }) {
   const [expanded, setExpanded] = useState(false)
   const [registering, setRegistering] = useState(false)
+  const [missedCallId, setMissedCallId] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const panelId = useId()
   const reduced = useReducedMotion()
@@ -289,11 +291,21 @@ function TaskRow({ task, onRegistered, onUndone }: {
                 )
               )}
 
+              {missedCallId && (
+                <MissedCallMessagePrompt key={missedCallId} leadId={task.leadId} callId={missedCallId} />
+              )}
+
               {registering && !done ? (
                 <TaskRegistration
                   task={task}
                   onCancel={() => setRegistering(false)}
-                  onDone={(result) => { setRegistering(false); setExpanded(false); onRegistered(result) }}
+                  onDone={(result) => {
+                    setRegistering(false)
+                    const missed = result.call.outcome === 'nao_atendeu' || result.call.outcome === 'caixa_postal'
+                    setMissedCallId(missed ? result.call.id : null)
+                    setExpanded(missed)
+                    onRegistered(result)
+                  }}
                 />
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
